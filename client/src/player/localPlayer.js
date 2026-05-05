@@ -266,7 +266,8 @@ export class LocalPlayer {
     );
 
     const pos = this.rigidBody.translation();
-    this.avatarGroup.position.set(pos.x, pos.y - BODY_HEIGHT, pos.z);
+    const avatarY = this._isCustomAvatar ? pos.y : pos.y - BODY_HEIGHT;
+    this.avatarGroup.position.set(pos.x, avatarY, pos.z);
     this.avatarGroup.rotation.y = this.getRotationY();
 
     this._updateCameraPosition(pos);
