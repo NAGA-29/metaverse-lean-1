@@ -1,19 +1,32 @@
 import * as THREE from "three";
 import { PointerLockControls } from "three/addons/controls/PointerLockControls.js";
 import { createDynamicCapsuleBody, rapier } from "../world/physics.js";
+import { createDefaultLocalAvatar } from "./defaultAvatar.js";
+import { disposeObject3D } from "./avatarResources.js";
 
 const MOVE_SPEED = 5;
 const JUMP_FORCE = 5;
 const BODY_HEIGHT = 0.85;
 const GROUND_CHECK_TOLERANCE = 0.08;
-const HEAD_SIZE = 0.5;
+const FIRST_PERSON_CAMERA_HEIGHT = 0.2;
+const THIRD_PERSON_CAMERA_HEIGHT = 1.15;
+const THIRD_PERSON_CAMERA_DISTANCE = 3.2;
 
 const keys = {};
 
 window.addEventListener("keydown", (e) => { keys[e.code] = true; });
 window.addEventListener("keyup", (e) => { keys[e.code] = false; });
 
+/**
+ * Controls the local player's input, physics body, avatar model, and camera.
+ */
 export class LocalPlayer {
+  /**
+   * @param {THREE.Scene} scene Scene that owns the player avatar group.
+   * @param {import("@dimforge/rapier3d-compat").World} physicsWorld Physics world that owns the player body.
+   * @param {THREE.Camera} camera Camera controlled by the player.
+   * @param {boolean} isMobile Whether mobile controls should be enabled.
+   */
   constructor(scene, physicsWorld, camera, isMobile) {
     this.scene = scene;
     this.physicsWorld = physicsWorld;
@@ -25,6 +38,8 @@ export class LocalPlayer {
     this._sensorEuler = new THREE.Euler(0, 0, 0, "YXZ");
     this._touchEuler = new THREE.Euler(0, 0, 0, "YXZ");
     this._isTouching = false;
+    this._avatarModel = null;
+    this._isCustomAvatar = false;
 
     this._buildMesh();
     this._buildPhysics();
@@ -37,48 +52,61 @@ export class LocalPlayer {
     }
   }
 
+  /**
+   * Creates the visible avatar group and attaches the default avatar.
+   * @returns {void}
+   */
   _buildMesh() {
-    const bodyGeo = new THREE.BoxGeometry(0.6, 1.8, 0.6);
-    const bodyMat = new THREE.MeshLambertMaterial({
-      color: 0x6699ff,
-      transparent: true,
-      opacity: 0.5,
-    });
-    this.bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
-
-    const headGeo = new THREE.BoxGeometry(0.5, 0.5, 0.5);
-    const headMat = new THREE.MeshLambertMaterial({
-      color: 0x88aaff,
-      transparent: true,
-      opacity: 0.5,
-    });
-    this.headMesh = new THREE.Mesh(headGeo, headMat);
-    this.headMesh.position.y = 1.15;
-
-    const faceGeo = new THREE.PlaneGeometry(0.26, 0.18);
-    const faceMat = new THREE.MeshBasicMaterial({
-      color: 0x66ffcc,
-      transparent: true,
-      opacity: 0.9,
-    });
-    this.faceMesh = new THREE.Mesh(faceGeo, faceMat);
-    this.faceMesh.position.set(0, 1.15, HEAD_SIZE / 2 + 0.001);
-
     this.avatarGroup = new THREE.Group();
-    this.avatarGroup.add(this.bodyMesh);
-    this.avatarGroup.add(this.headMesh);
-    this.avatarGroup.add(this.faceMesh);
+    this._replaceAvatarObject(createDefaultLocalAvatar(), false);
     this.scene.add(this.avatarGroup);
   }
 
+  /**
+   * Replaces the current local avatar with a loaded model.
+   * @param {THREE.Object3D} object Avatar object to display.
+   * @returns {void}
+   */
+  setAvatarObject(object) {
+    this._replaceAvatarObject(object, true);
+  }
+
+  /**
+   * Swaps the current avatar object and disposes the previous one.
+   * @param {THREE.Object3D} object Avatar object to attach.
+   * @param {boolean} isCustomAvatar Whether the object came from user-uploaded data.
+   * @returns {void}
+   */
+  _replaceAvatarObject(object, isCustomAvatar) {
+    if (this._avatarModel) {
+      // Three.jsのGPUリソースは参照を外すだけでは解放されないため明示的に破棄する。
+      this.avatarGroup.remove(this._avatarModel);
+      disposeObject3D(this._avatarModel);
+    }
+
+    this._avatarModel = object;
+    this._isCustomAvatar = isCustomAvatar;
+    this.avatarGroup.add(object);
+  }
+
+  /**
+   * Creates the Rapier rigid body used for movement and collisions.
+   * @returns {void}
+   */
   _buildPhysics() {
     this.rigidBody = createDynamicCapsuleBody(this.physicsWorld, 0, 2, 0);
   }
 
+  /**
+   * Enables desktop pointer-lock camera controls.
+   * @returns {void}
+   */
   _initPointerLock() {
     this.controls = new PointerLockControls(this.camera, document.body);
 
-    document.addEventListener("click", () => {
+    document.addEventListener("click", (event) => {
+      // アバター設定などのUI操作では視点ロックを奪わない。
+      if (event.target.closest("[data-ui-interactive]")) return;
       if (document.getElementById("overlay").style.display === "none") {
         this.controls.lock();
       }
@@ -92,9 +120,14 @@ export class LocalPlayer {
     });
   }
 
+  /**
+   * Enables mobile device-orientation camera controls.
+   * @returns {void}
+   */
   _initDeviceOrientation() {
     window.addEventListener("deviceorientation", (e) => {
       if (e.alpha == null) return;
+      // タッチ操作中は手動カメラを優先し、センサー値で上書きしない。
       if (this._isTouching) return;
       const alpha = THREE.MathUtils.degToRad(e.alpha);
       const beta = THREE.MathUtils.degToRad(e.beta);
@@ -105,6 +138,10 @@ export class LocalPlayer {
     });
   }
 
+  /**
+   * Enables touch-drag camera controls and touch jump input.
+   * @returns {void}
+   */
   _initTouchCamera() {
     const area = document.getElementById("camera-area");
     let lastX = null;
@@ -141,6 +178,10 @@ export class LocalPlayer {
     });
   }
 
+  /**
+   * Reads keyboard movement state and consumes a pending jump key press.
+   * @returns {{forward: number, strafe: number}} Normalized movement input.
+   */
   getKeyboardInput() {
     const forward = (keys["KeyW"] || keys["ArrowUp"]) ? 1 : 0;
     const backward = (keys["KeyS"] || keys["ArrowDown"]) ? 1 : 0;
@@ -155,8 +196,13 @@ export class LocalPlayer {
     return { forward: forward - backward, strafe: right - left };
   }
 
+  /**
+   * Applies an upward impulse if the player is grounded.
+   * @returns {void}
+   */
   _tryJump() {
     const pos = this.rigidBody.translation();
+    // 足元に短いRayを飛ばして、地面に接している時だけジャンプを許可する。
     const ray = new rapier.Ray(
       { x: pos.x, y: pos.y, z: pos.z },
       { x: 0, y: -1, z: 0 }
@@ -177,6 +223,10 @@ export class LocalPlayer {
     }
   }
 
+  /**
+   * Combines sensor and touch orientation into the mobile camera quaternion.
+   * @returns {void}
+   */
   _applyMobileCameraOrientation() {
     if (!this.isMobile) return;
     const pitch = Math.max(
@@ -188,9 +238,15 @@ export class LocalPlayer {
     this.camera.quaternion.setFromEuler(this._cameraEuler);
   }
 
+  /**
+   * Applies movement input, syncs the avatar transform, and updates the camera.
+   * @param {{forward: number, strafe: number}} input Movement input from keyboard or joystick.
+   * @returns {void}
+   */
   update(input) {
     const { forward, strafe } = input;
 
+    // 入力方向はカメラの向きを基準にする。上下成分は移動に使わない。
     const dir = new THREE.Vector3();
     this.camera.getWorldDirection(dir);
     dir.y = 0;
@@ -211,20 +267,54 @@ export class LocalPlayer {
 
     const pos = this.rigidBody.translation();
     this.avatarGroup.position.set(pos.x, pos.y - BODY_HEIGHT, pos.z);
+    this.avatarGroup.rotation.y = this.getRotationY();
 
-    const camY = pos.y + 0.2;
-    if (!this.isMobile && this.controls) {
-      this.camera.position.set(pos.x, camY, pos.z);
-    } else {
-      this.camera.position.set(pos.x, camY, pos.z);
-    }
+    this._updateCameraPosition(pos);
   }
 
+  /**
+   * Places the camera for either first-person default view or third-person custom avatar view.
+   * @param {{x: number, y: number, z: number}} pos Current physics body position.
+   * @returns {void}
+   */
+  _updateCameraPosition(pos) {
+    if (!this._isCustomAvatar) {
+      // デフォルトアバターは半透明なので一人称に近い位置で操作する。
+      this.camera.position.set(pos.x, pos.y + FIRST_PERSON_CAMERA_HEIGHT, pos.z);
+      return;
+    }
+
+    // カスタムモデルは全身が見えるように、向いている方向の後ろへカメラを置く。
+    const forward = new THREE.Vector3();
+    this.camera.getWorldDirection(forward);
+    forward.y = 0;
+
+    if (forward.lengthSq() === 0) {
+      forward.set(0, 0, -1);
+    } else {
+      forward.normalize();
+    }
+
+    this.camera.position.set(
+      pos.x - forward.x * THIRD_PERSON_CAMERA_DISTANCE,
+      pos.y + THIRD_PERSON_CAMERA_HEIGHT,
+      pos.z - forward.z * THIRD_PERSON_CAMERA_DISTANCE
+    );
+  }
+
+  /**
+   * Gets the current player position for network synchronization.
+   * @returns {{x: number, y: number, z: number}} Current physics body position.
+   */
   getPosition() {
     const pos = this.rigidBody.translation();
     return { x: pos.x, y: pos.y, z: pos.z };
   }
 
+  /**
+   * Gets the yaw angle derived from the camera direction.
+   * @returns {number} Rotation around the Y axis in radians.
+   */
   getRotationY() {
     const dir = new THREE.Vector3();
     this.camera.getWorldDirection(dir);

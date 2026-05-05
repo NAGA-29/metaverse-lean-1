@@ -3,8 +3,13 @@ import { initPhysics } from "./world/physics.js";
 import { createFloor } from "./world/floor.js";
 import { LocalPlayer } from "./player/localPlayer.js";
 import { RemotePlayerManager } from "./player/remotePlayer.js";
-import { initSocket } from "./network/socket.js";
+import { initSocket, sendAvatar } from "./network/socket.js";
 import { initJoystick, getJoystickInput } from "./ui/joystick.js";
+import { initAvatarUploadPanel } from "./ui/avatarUploadPanel.js";
+import {
+  createAvatarPayloadFromFiles,
+  loadAvatarModelFromFiles,
+} from "./player/avatarModelLoader.js";
 
 const isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
 
@@ -15,10 +20,16 @@ let started = false;
 let starting = false;
 let lastTime = 0;
 let accumulator = 0;
+let avatarPayload = null;
 const fixedDelta = 1 / 60;
 const MAX_FRAME_DELTA_SECONDS = 0.25;
 
+/**
+ * Initializes the scene, physics, local player, UI, and networking once.
+ * @returns {Promise<void>}
+ */
 async function start() {
+  // Enterボタンの連打や非同期初期化中の二重起動を防ぐ。
   if (started || starting) return;
   starting = true;
   const overlay = document.getElementById("overlay");
@@ -32,12 +43,22 @@ async function start() {
 
     localPlayer = new LocalPlayer(scene, physicsWorld, camera, isMobile);
     remotePlayerManager = new RemotePlayerManager(scene);
+    initAvatarUploadPanel({
+      onFilesSelected: async (files) => {
+        // 先にローカル表示用モデルを作り、同じファイル群を同期用payloadに変換する。
+        const avatar = await loadAvatarModelFromFiles(files);
+        avatarPayload = await createAvatarPayloadFromFiles(files);
+        localPlayer.setAvatarObject(avatar.object);
+        sendAvatar(avatarPayload);
+      },
+    });
 
     initSocket({
       onPlayers: (data) => remotePlayerManager.update(data, localPlayer.userId),
       onInit: (userId) => { localPlayer.userId = userId; },
       getPosition: () => localPlayer.getPosition(),
       getRotationY: () => localPlayer.getRotationY(),
+      getAvatarPayload: () => avatarPayload,
     });
 
     if (isMobile) {
@@ -61,6 +82,11 @@ async function start() {
   }
 }
 
+/**
+ * Runs the render loop and advances physics with a fixed timestep.
+ * @param {number} [now=performance.now()] Current animation timestamp in milliseconds.
+ * @returns {void}
+ */
 function animate(now = performance.now()) {
   requestAnimationFrame(animate);
 
@@ -72,6 +98,7 @@ function animate(now = performance.now()) {
   lastTime = now;
   accumulator += frameDelta;
 
+  // 物理演算は固定ステップで進め、描画FPSの揺れで挙動が変わらないようにする。
   physicsWorld.timestep = fixedDelta;
   while (accumulator >= fixedDelta) {
     physicsWorld.step();
@@ -95,6 +122,10 @@ document.getElementById("enter-btn").addEventListener("click", () => {
   }
 });
 
+/**
+ * Requests iOS device orientation permission when the browser requires it.
+ * @returns {Promise<void>}
+ */
 async function requestDeviceOrientationPermission() {
   if (typeof DeviceOrientationEvent !== "undefined" &&
       typeof DeviceOrientationEvent.requestPermission === "function") {

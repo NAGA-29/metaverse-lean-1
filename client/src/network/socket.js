@@ -7,12 +7,44 @@ let callbacks = null;
 let sendTimer = null;
 let lastPos = null;
 let lastRotY = null;
+let currentAvatarPayload = null;
 
-export function initSocket({ onPlayers, onInit, getPosition, getRotationY }) {
-  callbacks = { onPlayers, onInit, getPosition, getRotationY };
+/**
+ * Initializes the WebSocket client and starts connecting to the server.
+ * @param {object} options Socket callbacks.
+ * @param {(data: object) => void} options.onPlayers Called when player snapshots arrive.
+ * @param {(userId: string) => void} options.onInit Called with the assigned user id.
+ * @param {() => {x: number, y: number, z: number}} options.getPosition Gets the current local position.
+ * @param {() => number} options.getRotationY Gets the current local yaw.
+ * @param {() => object | null} [options.getAvatarPayload] Gets the latest avatar payload.
+ * @returns {void}
+ */
+export function initSocket({ onPlayers, onInit, getPosition, getRotationY, getAvatarPayload }) {
+  callbacks = { onPlayers, onInit, getPosition, getRotationY, getAvatarPayload };
   connect();
 }
 
+/**
+ * Sends and stores the latest avatar payload for reconnects.
+ * @param {object | null} payload Serialized avatar payload.
+ * @returns {void}
+ */
+export function sendAvatar(payload) {
+  currentAvatarPayload = payload;
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+
+  // 再接続後にも同じアバターを再送できるよう、送信前に最新payloadを保持する。
+  ws.send(JSON.stringify({
+    type: "avatar",
+    avatar: payload,
+    timestamp: Date.now(),
+  }));
+}
+
+/**
+ * Resolves the WebSocket endpoint from environment or current page location.
+ * @returns {string} WebSocket URL.
+ */
 function resolveWsUrl() {
   if (import.meta.env.VITE_WS_URL) {
     return import.meta.env.VITE_WS_URL;
@@ -23,17 +55,26 @@ function resolveWsUrl() {
   return `${protocol}//${hostname}:${DEFAULT_WS_PORT}`;
 }
 
+/**
+ * Opens the WebSocket connection and wires lifecycle handlers.
+ * @returns {void}
+ */
 function connect() {
   ws = new WebSocket(resolveWsUrl());
 
   ws.addEventListener("open", () => {
     console.log("WebSocket connected");
+    currentAvatarPayload = callbacks.getAvatarPayload?.() || currentAvatarPayload;
     const pos = callbacks.getPosition();
     const rotY = callbacks.getRotationY();
     if (pos && Number.isFinite(rotY)) {
+      // 接続直後に現在位置を送って、他クライアントの初期表示遅れを減らす。
       lastPos = { ...pos };
       lastRotY = rotY;
       sendMove(pos, rotY);
+    }
+    if (currentAvatarPayload) {
+      sendAvatar(currentAvatarPayload);
     }
     startSending();
   });
@@ -64,6 +105,10 @@ function connect() {
   });
 }
 
+/**
+ * Starts periodic movement synchronization.
+ * @returns {void}
+ */
 function startSending() {
   stopSending();
   sendTimer = setInterval(() => {
@@ -72,6 +117,7 @@ function startSending() {
     const pos = callbacks.getPosition();
     const rotY = callbacks.getRotationY();
 
+    // 位置や向きがほぼ変わっていないフレームは送信せず、通信量を抑える。
     if (
       lastPos &&
       Math.abs(pos.x - lastPos.x) < 0.001 &&
@@ -89,6 +135,12 @@ function startSending() {
   }, SEND_INTERVAL_MS);
 }
 
+/**
+ * Sends a validated movement message.
+ * @param {{x: number, y: number, z: number}} pos Current position.
+ * @param {number} rotY Current yaw in radians.
+ * @returns {void}
+ */
 function sendMove(pos, rotY) {
   if (!ws || ws.readyState !== WebSocket.OPEN) return;
   if (
@@ -108,6 +160,10 @@ function sendMove(pos, rotY) {
   }));
 }
 
+/**
+ * Stops the periodic movement sync timer.
+ * @returns {void}
+ */
 function stopSending() {
   if (sendTimer != null) {
     clearInterval(sendTimer);

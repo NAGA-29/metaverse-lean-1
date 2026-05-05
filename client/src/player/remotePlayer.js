@@ -1,9 +1,16 @@
 import * as THREE from "three";
+import { disposeObject3D } from "./avatarResources.js";
+import { loadAvatarModelFromPayload } from "./avatarModelLoader.js";
 
 const LERP_FACTOR = 0.18;
 const POSITION_LIMIT = 1e6;
 const HEAD_SIZE = 0.5;
 
+/**
+ * Checks whether a server player snapshot is usable for rendering.
+ * @param {unknown} info Player state received from the server.
+ * @returns {boolean} True when position and rotation are finite and within bounds.
+ */
 function isValidPlayerState(info) {
   const position = info?.position;
   return (
@@ -19,6 +26,10 @@ function isValidPlayerState(info) {
   );
 }
 
+/**
+ * Creates the fallback block avatar used until a remote custom avatar loads.
+ * @returns {THREE.Group} Remote avatar placeholder.
+ */
 function createAvatarMesh() {
   const group = new THREE.Group();
 
@@ -44,6 +55,11 @@ function createAvatarMesh() {
   return group;
 }
 
+/**
+ * Creates a floating name label sprite.
+ * @param {string} text Text to render on the label.
+ * @returns {THREE.Sprite} Label sprite.
+ */
 function createLabel(text) {
   const canvas = document.createElement("canvas");
   canvas.width = 256;
@@ -66,62 +82,96 @@ function createLabel(text) {
   return sprite;
 }
 
-function disposeMaterial(material) {
-  if (!material) return;
-  for (const value of Object.values(material)) {
-    if (value && value.isTexture) {
-      value.dispose();
-    }
-  }
-  material.dispose();
-}
-
+/**
+ * Releases all Three.js resources owned by a remote player group.
+ * @param {THREE.Object3D} group Remote player root group.
+ * @returns {void}
+ */
 function cleanupPlayerResources(group) {
-  group.traverse((obj) => {
-    if (obj.geometry && typeof obj.geometry.dispose === "function") {
-      obj.geometry.dispose();
-    }
-    if (!obj.material) return;
-    if (Array.isArray(obj.material)) {
-      obj.material.forEach(disposeMaterial);
-    } else {
-      disposeMaterial(obj.material);
-    }
-  });
+  disposeObject3D(group);
 }
 
+/**
+ * Maintains remote player objects from server snapshots.
+ */
 export class RemotePlayerManager {
+  /**
+   * @param {THREE.Scene} scene Scene that owns remote player groups.
+   */
   constructor(scene) {
     this.scene = scene;
     this.players = new Map();
   }
 
+  /**
+   * Loads and applies a remote custom avatar when its version changes.
+   * @param {object} player Internal remote player record.
+   * @param {object | null} avatarPayload Serialized avatar payload from the server.
+   * @param {number | null} avatarVersion Avatar version timestamp.
+   * @returns {Promise<void>}
+   */
+  async _setRemoteAvatar(player, avatarPayload, avatarVersion) {
+    if (!avatarPayload || player.avatarVersion === avatarVersion) return;
+
+    // avatarVersionで同じモデルの再読み込みを避ける。
+    player.avatarVersion = avatarVersion;
+
+    try {
+      const avatar = await loadAvatarModelFromPayload(avatarPayload);
+
+      if (player.avatarObject) {
+        player.group.remove(player.avatarObject);
+        disposeObject3D(player.avatarObject);
+      }
+
+      player.avatarObject = avatar.object;
+      player.group.add(player.avatarObject);
+    } catch (error) {
+      console.error("Failed to load remote avatar:", error);
+    }
+  }
+
+  /**
+   * Reconciles remote player objects with the latest server state.
+   * @param {Record<string, object>} serverData Player states keyed by user id.
+   * @param {string | null} localUserId Current user's id, excluded from remote rendering.
+   * @returns {void}
+   */
   update(serverData, localUserId) {
     const serverIds = new Set(Object.keys(serverData));
 
     for (const [id, info] of Object.entries(serverData)) {
+      // 自分自身はLocalPlayerが描画・物理更新するため、リモート表示から除外する。
       if (id === localUserId) continue;
       if (!isValidPlayerState(info)) continue;
 
       if (!this.players.has(id)) {
-        const group = createAvatarMesh();
+        const group = new THREE.Group();
+        const avatarObject = createAvatarMesh();
         const label = createLabel(id.slice(0, 4));
+        group.add(avatarObject);
         group.add(label);
         this.scene.add(group);
-        this.players.set(id, {
+        const player = {
           group,
+          avatarObject,
+          avatarVersion: null,
           targetPos: new THREE.Vector3(info.position.x, info.position.y, info.position.z),
           targetRotY: info.rotationY,
-        });
+        };
+        this.players.set(id, player);
+        this._setRemoteAvatar(player, info.avatar, info.avatarVersion);
       } else {
         const p = this.players.get(id);
         p.targetPos.set(info.position.x, info.position.y, info.position.z);
         p.targetRotY = info.rotationY;
+        this._setRemoteAvatar(p, info.avatar, info.avatarVersion);
       }
     }
 
     for (const [id] of this.players) {
       if (!serverIds.has(id)) {
+        // サーバー側にいなくなったプレイヤーはシーンとGPUリソースの両方から取り除く。
         const p = this.players.get(id);
         this.scene.remove(p.group);
         cleanupPlayerResources(p.group);
@@ -130,12 +180,18 @@ export class RemotePlayerManager {
     }
   }
 
+  /**
+   * Smoothly interpolates all remote player transforms toward their targets.
+   * @returns {void}
+   */
   updateAll() {
     for (const [, p] of this.players) {
+      // ネットワーク更新間隔の粗さを補間で隠して、移動を滑らかに見せる。
       p.group.position.lerp(p.targetPos, LERP_FACTOR);
 
       const currentRotY = p.group.rotation.y;
       let diff = p.targetRotY - currentRotY;
+      // -PI〜PIに丸めて、反対方向へ大回りして回転しないようにする。
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
       p.group.rotation.y += diff * LERP_FACTOR;

@@ -5,6 +5,10 @@ const FLOOR_SIZE = 50;
 const WALL_HEIGHT = 5;
 const WALL_THICKNESS = 0.5;
 
+/**
+ * Builds the repeating grid texture used for the floor.
+ * @returns {THREE.CanvasTexture} Generated grid texture.
+ */
 function makeGridTexture() {
   const size = 512;
   const canvas = document.createElement("canvas");
@@ -12,6 +16,7 @@ function makeGridTexture() {
   canvas.height = size;
   const ctx = canvas.getContext("2d");
 
+  // 画像ファイルを持たずに床グリッドを生成し、デモを単体で動かしやすくする。
   ctx.fillStyle = "#0d1030";
   ctx.fillRect(0, 0, size, size);
 
@@ -36,6 +41,12 @@ function makeGridTexture() {
   return tex;
 }
 
+/**
+ * Creates the visible floor, boundary walls, and matching physics colliders.
+ * @param {THREE.Scene} scene Scene that receives the meshes.
+ * @param {import("@dimforge/rapier3d-compat").World} physicsWorld Physics world that receives colliders.
+ * @returns {void}
+ */
 export function createFloor(scene, physicsWorld) {
   const tex = makeGridTexture();
 
@@ -46,6 +57,7 @@ export function createFloor(scene, physicsWorld) {
   floorMesh.receiveShadow = true;
   scene.add(floorMesh);
 
+  // 見た目の床とは別に、薄い固定ボディを置いてプレイヤーの落下を止める。
   createFixedBody(physicsWorld, 0, -0.1, 0, FLOOR_SIZE / 2, 0.1, FLOOR_SIZE / 2);
 
   const wallMat = new THREE.MeshLambertMaterial({
@@ -55,6 +67,7 @@ export function createFloor(scene, physicsWorld) {
   });
 
   const half = FLOOR_SIZE / 2;
+  // 描画用メッシュと物理用当たり判定を同じ定義から作り、位置ずれを防ぐ。
   const wallDefs = [
     { x: 0,    y: WALL_HEIGHT / 2, z: -half, rx: FLOOR_SIZE / 2, ry: WALL_HEIGHT / 2, rz: WALL_THICKNESS / 2, w: FLOOR_SIZE, h: WALL_HEIGHT },
     { x: 0,    y: WALL_HEIGHT / 2, z:  half, rx: FLOOR_SIZE / 2, ry: WALL_HEIGHT / 2, rz: WALL_THICKNESS / 2, w: FLOOR_SIZE, h: WALL_HEIGHT },

@@ -3,6 +3,10 @@ import nipplejs from "nipplejs";
 let joystickForward = 0;
 let joystickStrafe = 0;
 
+/**
+ * Initializes the mobile joystick and stores normalized movement input.
+ * @returns {void}
+ */
 export function initJoystick() {
   const zone = document.getElementById("joystick-zone");
 
@@ -17,6 +21,7 @@ export function initJoystick() {
   manager.on("move", (_, data) => {
     if (!data.vector) return;
     const maxDist = 50;
+    // スティック中心からの距離を0〜1へ正規化し、倒し具合で速度を調整する。
     const dist = Math.min(data.distance, maxDist) / maxDist;
     joystickForward = -data.vector.y * dist;
     joystickStrafe = data.vector.x * dist;
@@ -28,6 +33,10 @@ export function initJoystick() {
   });
 }
 
+/**
+ * Gets the latest joystick movement values.
+ * @returns {{forward: number, strafe: number}} Normalized joystick input.
+ */
 export function getJoystickInput() {
   return { forward: joystickForward, strafe: joystickStrafe };
 }

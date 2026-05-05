@@ -4,6 +4,7 @@ import {
   addPlayer,
   removePlayer,
   updatePlayer,
+  updatePlayerAvatar,
   getPlayersData,
   broadcastToAll,
 } from "./rooms.js";
@@ -12,8 +13,17 @@ const PORT = Number(process.env.PORT || 3001);
 const HOST = process.env.HOST || "0.0.0.0";
 const ROOM_ID = "main";
 const POSITION_LIMIT = 1e6;
+const MAX_AVATAR_PAYLOAD_BYTES = 8 * 1024 * 1024;
+const MAX_AVATAR_FILES = 32;
+const MAX_AVATAR_FILE_BYTES = 6 * 1024 * 1024;
 
+/**
+ * Validates and normalizes an incoming movement message.
+ * @param {unknown} msg Parsed WebSocket message.
+ * @returns {{position: {x: number, y: number, z: number}, rotationY: number, timestamp: number} | null} Sanitized movement state.
+ */
 function sanitizeMoveMessage(msg) {
+  // クライアントからの座標は信用せず、数値範囲を絞ってから部屋状態へ反映する。
   const position = msg?.position;
   if (
     !position ||
@@ -39,7 +49,74 @@ function sanitizeMoveMessage(msg) {
   };
 }
 
-const wss = new WebSocketServer({ port: PORT, host: HOST });
+/**
+ * Validates and normalizes an incoming avatar message.
+ * @param {unknown} msg Parsed WebSocket message.
+ * @returns {{avatar: object, avatarVersion: number} | null} Sanitized avatar update.
+ */
+function sanitizeAvatarMessage(msg) {
+  // アバターpayloadはサイズが大きいため、総量・ファイル数・各ファイルの上限を先に検査する。
+  const avatar = msg?.avatar;
+  if (!avatar || avatar.version !== 1 || !Array.isArray(avatar.files)) {
+    return null;
+  }
+
+  const payloadBytes = Buffer.byteLength(JSON.stringify(avatar), "utf8");
+  if (payloadBytes > MAX_AVATAR_PAYLOAD_BYTES || avatar.files.length > MAX_AVATAR_FILES) {
+    return null;
+  }
+
+  const files = [];
+  for (const file of avatar.files) {
+    if (
+      !file ||
+      typeof file.name !== "string" ||
+      typeof file.relativePath !== "string" ||
+      typeof file.dataUrl !== "string" ||
+      !Number.isFinite(file.size) ||
+      file.size < 0 ||
+      file.size > MAX_AVATAR_FILE_BYTES ||
+      file.name.length > 255 ||
+      file.relativePath.length > 512 ||
+      !file.dataUrl.startsWith("data:")
+    ) {
+      return null;
+    }
+
+    files.push({
+      name: file.name,
+      relativePath: file.relativePath,
+      type: typeof file.type === "string" ? file.type.slice(0, 100) : "",
+      size: file.size,
+      dataUrl: file.dataUrl,
+    });
+  }
+
+  const hasRootModel = files.some((file) => {
+    const extension = file.name.split(".").pop()?.toLowerCase();
+    return extension === "glb" || extension === "gltf";
+  });
+
+  if (!hasRootModel) {
+    return null;
+  }
+
+  return {
+    avatar: {
+      version: 1,
+      // rootが欠けていても、最初のモデルファイルを起点として扱えるようにする。
+      root: typeof avatar.root === "string" ? avatar.root.slice(0, 512) : files[0].relativePath,
+      files,
+    },
+    avatarVersion: Number.isFinite(msg.timestamp) ? msg.timestamp : Date.now(),
+  };
+}
+
+const wss = new WebSocketServer({
+  port: PORT,
+  host: HOST,
+  maxPayload: MAX_AVATAR_PAYLOAD_BYTES + 1024 * 1024,
+});
 
 console.log(`WebSocket server listening on ${HOST}:${PORT}`);
 console.log("Connect other devices using ws://<this-machine-lan-ip>:" + PORT);
@@ -75,6 +152,20 @@ wss.on("connection", (ws) => {
         rotationY: sanitized.rotationY,
         timestamp: sanitized.timestamp,
       });
+
+      broadcastToAll(ROOM_ID, {
+        type: "players",
+        data: getPlayersData(ROOM_ID),
+      });
+    } else if (msg.type === "avatar") {
+      // アバター変更もplayers一覧に含めて配信し、既存の同期経路に乗せる。
+      const sanitized = sanitizeAvatarMessage(msg);
+      if (!sanitized) {
+        console.warn(`Invalid avatar payload from ${userId}`);
+        return;
+      }
+
+      updatePlayerAvatar(ROOM_ID, userId, sanitized.avatar, sanitized.avatarVersion);
 
       broadcastToAll(ROOM_ID, {
         type: "players",

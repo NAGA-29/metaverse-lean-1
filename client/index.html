@@ -113,6 +113,70 @@
         touch-action: none;
         display: none;
       }
+
+      #avatar-settings {
+        position: fixed;
+        top: 1rem;
+        right: 1rem;
+        z-index: 30;
+        color: #fff;
+      }
+
+      #avatar-settings-toggle {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        border: 1px solid rgba(255, 255, 255, 0.35);
+        background: rgba(10, 12, 24, 0.78);
+        color: #fff;
+        font-size: 1.25rem;
+        cursor: pointer;
+      }
+
+      #avatar-upload-panel {
+        position: absolute;
+        top: 52px;
+        right: 0;
+        width: min(320px, calc(100vw - 2rem));
+        padding: 1rem;
+        background: rgba(10, 12, 24, 0.92);
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        border-radius: 8px;
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
+      }
+
+      #avatar-upload-panel h2 {
+        font-size: 1rem;
+        margin-bottom: 0.75rem;
+      }
+
+      #avatar-upload-form {
+        display: grid;
+        gap: 0.75rem;
+      }
+
+      #avatar-file-input {
+        width: 100%;
+        color: #fff;
+        font-size: 0.85rem;
+      }
+
+      #avatar-upload-form button {
+        padding: 0.65rem 0.85rem;
+        background: #16a34a;
+        color: #fff;
+        border: none;
+        border-radius: 8px;
+        cursor: pointer;
+        font-weight: 700;
+      }
+
+      #avatar-upload-status {
+        min-height: 1.2rem;
+        color: rgba(255, 255, 255, 0.72);
+        font-size: 0.8rem;
+        line-height: 1.4;
+      }
     </style>
   </head>
   <body>
@@ -125,6 +189,23 @@
     </div>
 
     <div id="hud">WASD: 移動 | Space: ジャンプ | ESC: 解放</div>
+    <div id="avatar-settings" data-ui-interactive>
+      <button
+        id="avatar-settings-toggle"
+        type="button"
+        aria-label="アバター設定"
+        aria-expanded="false"
+        aria-controls="avatar-upload-panel"
+      >⚙️</button>
+      <section id="avatar-upload-panel" hidden>
+        <h2>Bodyモデル</h2>
+        <form id="avatar-upload-form">
+          <input id="avatar-file-input" type="file" accept=".glb,.gltf,.bin,image/*,model/gltf-binary,model/gltf+json" multiple />
+          <button type="submit">読み込む</button>
+          <p id="avatar-upload-status" aria-live="polite"></p>
+        </form>
+      </section>
+    </div>
     <div id="joystick-zone"></div>
     <button id="jump-btn">↑</button>
     <div id="camera-area"></div>
