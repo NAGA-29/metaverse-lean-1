@@ -9,6 +9,15 @@ const HEAD_SIZE = 0.5;
 const MOVING_DISTANCE_SQ = 0.0004;
 
 /**
+ * Gets the model-local rotation needed for front/back correction.
+ * @param {object | null | undefined} avatarPayload Serialized avatar payload.
+ * @returns {number} Y-axis rotation in radians.
+ */
+function getAvatarFacingRotationY(avatarPayload) {
+  return avatarPayload?.settings?.flipForward ? Math.PI : 0;
+}
+
+/**
  * Checks whether a server player snapshot is usable for rendering.
  * @param {unknown} info Player state received from the server.
  * @returns {boolean} True when position and rotation are finite and within bounds.
@@ -106,6 +115,21 @@ export class RemotePlayerManager {
   }
 
   /**
+   * Applies front/back correction to a loaded remote avatar object.
+   * @param {object} player Internal remote player record.
+   * @param {object | null | undefined} avatarPayload Serialized avatar payload.
+   * @returns {void}
+   */
+  _applyRemoteAvatarFacing(player, avatarPayload) {
+    const rotationY = getAvatarFacingRotationY(avatarPayload);
+    player.avatarFacingRotationY = rotationY;
+
+    if (player.avatarFacingGroup) {
+      player.avatarFacingGroup.rotation.y = rotationY;
+    }
+  }
+
+  /**
    * Loads and applies a remote custom avatar when its version changes.
    * @param {object} player Internal remote player record.
    * @param {object | null} avatarPayload Serialized avatar payload from the server.
@@ -113,7 +137,12 @@ export class RemotePlayerManager {
    * @returns {Promise<void>}
    */
   async _setRemoteAvatar(player, avatarPayload, avatarVersion) {
-    if (!avatarPayload || player.avatarVersion === avatarVersion) return;
+    if (!avatarPayload) return;
+
+    if (player.avatarVersion === avatarVersion) {
+      this._applyRemoteAvatarFacing(player, avatarPayload);
+      return;
+    }
 
     // avatarVersionで同じモデルの再読み込みを避ける。
     player.avatarVersion = avatarVersion;
@@ -127,8 +156,13 @@ export class RemotePlayerManager {
         disposeObject3D(player.avatarObject);
       }
 
-      player.avatarObject = avatar.object;
+      const avatarFacingGroup = new THREE.Group();
+      avatarFacingGroup.add(avatar.object);
+      player.avatarObject = avatarFacingGroup;
+      player.avatarFacingGroup = avatarFacingGroup;
+      player.avatarModel = avatar.object;
       player.avatarAnimation = new AvatarAnimationController(avatar.object, avatar.animations);
+      this._applyRemoteAvatarFacing(player, avatarPayload);
       player.group.add(player.avatarObject);
     } catch (error) {
       console.error("Failed to load remote avatar:", error);
@@ -159,7 +193,10 @@ export class RemotePlayerManager {
         const player = {
           group,
           avatarObject,
+          avatarFacingGroup: avatarObject,
+          avatarModel: avatarObject,
           avatarAnimation: new AvatarAnimationController(avatarObject, []),
+          avatarFacingRotationY: 0,
           avatarVersion: null,
           targetPos: new THREE.Vector3(info.position.x, info.position.y, info.position.z),
           targetRotY: info.rotationY,

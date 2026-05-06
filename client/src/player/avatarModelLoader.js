@@ -224,9 +224,10 @@ async function loadAvatarModelFromFileEntries(entries) {
 /**
  * Creates a serializable avatar payload from selected files.
  * @param {FileList | File[]} fileList Files selected by the user.
+ * @param {{flipForward?: boolean}} [settings={}] Avatar display settings.
  * @returns {Promise<{version: number, root: string, files: Array}>} Payload suitable for WebSocket transfer.
  */
-export async function createAvatarPayloadFromFiles(fileList) {
+export async function createAvatarPayloadFromFiles(fileList, settings = {}) {
   const files = Array.from(fileList);
   const rootFile = files.find((file) => {
     const extension = file.name.split(".").pop()?.toLowerCase();
@@ -240,6 +241,9 @@ export async function createAvatarPayloadFromFiles(fileList) {
   return {
     version: AVATAR_PAYLOAD_VERSION,
     root: rootFile.webkitRelativePath || rootFile.name,
+    settings: {
+      flipForward: Boolean(settings.flipForward),
+    },
     // WebSocketで共有できるよう、モデル関連ファイルをData URLとしてまとめる。
     files: await Promise.all(files.map(async (file) => ({
       name: file.name,

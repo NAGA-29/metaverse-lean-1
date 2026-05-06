@@ -161,6 +161,21 @@
         font-size: 0.85rem;
       }
 
+      .avatar-option {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        color: rgba(255, 255, 255, 0.88);
+        font-size: 0.85rem;
+        line-height: 1.4;
+      }
+
+      .avatar-option input {
+        width: 1rem;
+        height: 1rem;
+        accent-color: #16a34a;
+      }
+
       #avatar-upload-form button {
         padding: 0.65rem 0.85rem;
         background: #16a34a;
@@ -201,6 +216,10 @@
         <h2>Bodyモデル</h2>
         <form id="avatar-upload-form">
           <input id="avatar-file-input" type="file" accept=".glb,.gltf,.bin,image/*,model/gltf-binary,model/gltf+json" multiple />
+          <label class="avatar-option">
+            <input id="avatar-flip-forward" type="checkbox" />
+            <span>前後を反転</span>
+          </label>
           <button type="submit">読み込む</button>
           <p id="avatar-upload-status" aria-live="polite"></p>
         </form>

@@ -21,6 +21,7 @@ let starting = false;
 let lastTime = 0;
 let accumulator = 0;
 let avatarPayload = null;
+let avatarFlipForward = false;
 const fixedDelta = 1 / 60;
 const MAX_FRAME_DELTA_SECONDS = 0.25;
 
@@ -44,12 +45,28 @@ async function start() {
     localPlayer = new LocalPlayer(scene, physicsWorld, camera, isMobile);
     remotePlayerManager = new RemotePlayerManager(scene);
     initAvatarUploadPanel({
-      onFilesSelected: async (files) => {
+      onFilesSelected: async (files, settings) => {
+        avatarFlipForward = Boolean(settings.flipForward);
         // 先にローカル表示用モデルを作り、同じファイル群を同期用payloadに変換する。
         const avatar = await loadAvatarModelFromFiles(files);
-        avatarPayload = await createAvatarPayloadFromFiles(files);
-        localPlayer.setAvatarObject(avatar.object, avatar.animations);
+        avatarPayload = await createAvatarPayloadFromFiles(files, { flipForward: avatarFlipForward });
+        localPlayer.setAvatarObject(avatar.object, avatar.animations, { flipForward: avatarFlipForward });
         sendAvatar(avatarPayload);
+      },
+      onFlipForwardChanged: (isFlipped) => {
+        avatarFlipForward = isFlipped;
+        localPlayer.setAvatarForwardFlipped(isFlipped);
+
+        if (avatarPayload) {
+          avatarPayload = {
+            ...avatarPayload,
+            settings: {
+              ...avatarPayload.settings,
+              flipForward: isFlipped,
+            },
+          };
+          sendAvatar(avatarPayload);
+        }
       },
     });
 

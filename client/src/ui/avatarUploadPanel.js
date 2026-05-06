@@ -1,13 +1,14 @@
 /**
  * Wires the avatar upload panel UI and delegates selected files to the caller.
- * @param {{onFilesSelected: (files: FileList) => Promise<void>}} options Panel callbacks.
+ * @param {{onFilesSelected: (files: FileList, settings: {flipForward: boolean}) => Promise<void>, onFlipForwardChanged?: (isFlipped: boolean) => void}} options Panel callbacks.
  * @returns {void}
  */
-export function initAvatarUploadPanel({ onFilesSelected }) {
+export function initAvatarUploadPanel({ onFilesSelected, onFlipForwardChanged }) {
   const toggle = document.getElementById("avatar-settings-toggle");
   const panel = document.getElementById("avatar-upload-panel");
   const form = document.getElementById("avatar-upload-form");
   const input = document.getElementById("avatar-file-input");
+  const flipForwardInput = document.getElementById("avatar-flip-forward");
   const status = document.getElementById("avatar-upload-status");
 
   toggle.addEventListener("click", (event) => {
@@ -35,14 +36,18 @@ export function initAvatarUploadPanel({ onFilesSelected }) {
     status.textContent = "読み込み中...";
 
     try {
-      await onFilesSelected(files);
+      await onFilesSelected(files, { flipForward: flipForwardInput.checked });
       status.textContent = `${files[0].name} を適用しました。`;
-      form.reset();
+      input.value = "";
     } catch (error) {
       console.error("Failed to load avatar model:", error);
       status.textContent = error instanceof Error
         ? error.message
         : "読み込みに失敗しました。";
     }
+  });
+
+  flipForwardInput.addEventListener("change", () => {
+    onFlipForwardChanged?.(flipForwardInput.checked);
   });
 }

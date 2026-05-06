@@ -20,6 +20,9 @@
 GLTFによっては先頭クリップが歩行ではなく、モデルrootの位置・回転・スケールを変更する可能性がある。
 その場合、正規化済みのモデルが見えない場所や極端なサイズへ動いてしまう。
 
+また、読み込んだモーションやモデルによっては停止中の姿勢がT-poseになることがあった。
+これは待機モーションが無い、またはT-pose/rest/bind系クリップを通常モーションとして扱ってしまう場合に起きる。
+
 ### 3. WebSocketが `Max payload size exceeded` で切断される
 
 サーバーログに以下のようなエラーが出ていた。
@@ -35,6 +38,25 @@ Player disconnected: <userId>
 
 ## 修正内容
 
+### モデル前後反転設定
+
+読み込んだモデルによっては、アプリ側が想定する正面方向とモデルの正面方向が180度ずれる場合がある。
+そのため、アバター設定パネルに `前後を反転` チェックボックスを追加した。
+
+この設定はローカル表示だけでなく、アバターpayloadの `settings.flipForward` としてサーバーへ送る。
+相手側も同じ設定を受け取り、モデルrootをY軸180度回転して表示する。
+後続修正で、前後反転はアニメーション対象のモデルrootではなく外側の表示用 `Group` に適用する形へ変更した。
+これにより、`AnimationMixer` のroot transform復元と前後反転が干渉しない。
+
+実装箇所:
+
+- `client/index.html`: 設定UIを追加
+- `client/src/ui/avatarUploadPanel.js`: チェック状態をアップロード時と変更時に通知
+- `client/src/main.js`: 設定をpayloadへ反映し、変更時に再送
+- `client/src/player/localPlayer.js`: ローカルモデルの前後反転を適用
+- `client/src/player/remotePlayer.js`: 受信した設定でリモートモデルの前後反転を適用
+- `server/server.js`: `settings.flipForward` を検証済みavatar payloadに保持
+
 ### アニメーション再生処理の分離
 
 `client/src/player/avatarAnimationController.js` を追加した。
@@ -48,6 +70,10 @@ Player disconnected: <userId>
 
 歩行クリップは `walk`, `walking`, `run`, `running`, `move`, `locomotion`, `歩`, `走` などを名前から判定する。
 該当名がない場合、アニメーションが1本だけならそれを使い、複数ある場合は勝手に先頭を再生しない。
+`tpose`, `t-pose`, `bind`, `rest`, `reference` などの名前を含むクリップは自動再生候補から外す。
+
+停止中の姿勢については、`idle`, `stand`, `standing`, `wait`, `breath`, `待機`, `立` などの待機クリップを優先して再生する。
+待機クリップが無い場合は、共通的なhumanoid bone名をもとに上腕を少し下げ、T-poseより自然なA-pose寄りにするfallbackを入れた。
 
 ### モデルroot transformの保護
 
