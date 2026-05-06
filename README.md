@@ -35,8 +35,8 @@ Three.js + Rapier + WebSocket を使った最小構成のマルチプレイヤ�
 | 物理エンジン | @dimforge/rapier3d-compat | ^0.12.0 |
 | スマホ入力 | nipplejs | ^0.10.1 |
 | バンドラー | vite | ^5.0.0 |
-| WebSocketサーバー | ws | ^8.0.0 |
-| サーバーランタイム | Node.js | >=20 |
+| WebSocketサーバー | github.com/coder/websocket | v1.8.14 |
+| サーバーランタイム | Go | >=1.26 |
 
 ---
 
@@ -45,9 +45,9 @@ Three.js + Rapier + WebSocket を使った最小構成のマルチプレイヤ�
 ```
 metaverse-mvp/
 ├── server/
-│   ├── package.json
-│   ├── server.js          # WebSocketサーバー (Node.js + ws)
-│   └── rooms.js           # ルーム・ユーザー管理
+│   ├── go.mod
+│   ├── main.go            # WebSocketサーバー (Go)
+│   └── rooms.go           # ルーム・ユーザー管理
 └── client/
     ├── package.json
     ├── vite.config.js
@@ -73,14 +73,15 @@ metaverse-mvp/
 
 ### 必要環境
 
-- Node.js 20以上
+- Go 1.26以上
+- Node.js 20以上（クライアント用）
 
 ### サーバー起動
 
 ```bash
 cd server
-npm install
-node server.js
+go mod download
+go run .
 # → 0.0.0.0:3001 で待受
 # → 他の端末は ws://<PCのIPアドレス>:3001 を使う
 ```
@@ -170,6 +171,12 @@ npm run dev
 
 | 変数名 | デフォルト | 説明 |
 |---|---|---|
+| `PORT` | `3001` | Go WebSocketサーバーの待受ポート |
+| `HOST` | `0.0.0.0` | Go WebSocketサーバーの待受ホスト |
+| `MAX_AVATAR_PAYLOAD_MB` | `32` | アバターpayload全体の最大サイズ |
+| `MAX_AVATAR_FILE_MB` | `24` | アバター内の1ファイルあたり最大サイズ |
+| `MAX_AVATAR_FILES` | `32` | アバターpayloadに含められる最大ファイル数 |
+| `WEBSOCKET_MAX_PAYLOAD_MB` | `33` | WebSocketメッセージの最大受信サイズ |
 | `VITE_WS_URL` | `未設定時はアクセス中のホスト名を使って自動決定` | WebSocketサーバーのURL |
 
 通常は `client/.env` を設定しなくても、`http://<PCのIPアドレス>:5173` で開けば `ws://<PCのIPアドレス>:3001` に自動接続する。
