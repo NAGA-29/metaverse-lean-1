@@ -8,6 +8,8 @@ let sendTimer = null;
 let lastPos = null;
 let lastRotY = null;
 let currentAvatarPayload = null;
+let latestPlayers = null;
+const remoteAvatars = new Map();
 
 /**
  * Initializes the WebSocket client and starts connecting to the server.
@@ -90,7 +92,19 @@ function connect() {
     if (msg.type === "init") {
       callbacks.onInit(msg.userId);
     } else if (msg.type === "players") {
-      callbacks.onPlayers(msg.data);
+      latestPlayers = msg.data;
+      pruneRemoteAvatars(latestPlayers);
+      callbacks.onPlayers(mergeKnownAvatars(latestPlayers));
+    } else if (msg.type === "avatar") {
+      if (typeof msg.userId === "string" && msg.avatar && msg.avatarVersion != null) {
+        remoteAvatars.set(msg.userId, {
+          avatar: msg.avatar,
+          avatarVersion: msg.avatarVersion,
+        });
+        if (latestPlayers) {
+          callbacks.onPlayers(mergeKnownAvatars(latestPlayers));
+        }
+      }
     }
   });
 
@@ -103,6 +117,45 @@ function connect() {
   ws.addEventListener("error", (e) => {
     console.error("WebSocket error:", e);
   });
+}
+
+/**
+ * Adds separately received avatar payloads to lightweight player snapshots.
+ * @param {Record<string, object>} players Player snapshots from the server.
+ * @returns {Record<string, object>} Player snapshots with known avatars attached.
+ */
+function mergeKnownAvatars(players) {
+  if (!players || typeof players !== "object") return players;
+
+  const merged = {};
+  for (const [id, player] of Object.entries(players)) {
+    const avatarState = remoteAvatars.get(id);
+    merged[id] = avatarState
+      ? {
+          ...player,
+          avatar: avatarState.avatar,
+          avatarVersion: avatarState.avatarVersion,
+        }
+      : player;
+  }
+
+  return merged;
+}
+
+/**
+ * Removes avatar payloads for players that are no longer in the room.
+ * @param {Record<string, object>} players Latest player snapshot.
+ * @returns {void}
+ */
+function pruneRemoteAvatars(players) {
+  if (!players || typeof players !== "object") return;
+
+  const activeIds = new Set(Object.keys(players));
+  for (const id of remoteAvatars.keys()) {
+    if (!activeIds.has(id)) {
+      remoteAvatars.delete(id);
+    }
+  }
 }
 
 /**

@@ -1,10 +1,12 @@
 import * as THREE from "three";
+import { AvatarAnimationController } from "./avatarAnimationController.js";
 import { disposeObject3D } from "./avatarResources.js";
 import { loadAvatarModelFromPayload } from "./avatarModelLoader.js";
 
 const LERP_FACTOR = 0.18;
 const POSITION_LIMIT = 1e6;
 const HEAD_SIZE = 0.5;
+const MOVING_DISTANCE_SQ = 0.0004;
 
 /**
  * Checks whether a server player snapshot is usable for rendering.
@@ -120,11 +122,13 @@ export class RemotePlayerManager {
       const avatar = await loadAvatarModelFromPayload(avatarPayload);
 
       if (player.avatarObject) {
+        player.avatarAnimation?.dispose();
         player.group.remove(player.avatarObject);
         disposeObject3D(player.avatarObject);
       }
 
       player.avatarObject = avatar.object;
+      player.avatarAnimation = new AvatarAnimationController(avatar.object, avatar.animations);
       player.group.add(player.avatarObject);
     } catch (error) {
       console.error("Failed to load remote avatar:", error);
@@ -155,6 +159,7 @@ export class RemotePlayerManager {
         const player = {
           group,
           avatarObject,
+          avatarAnimation: new AvatarAnimationController(avatarObject, []),
           avatarVersion: null,
           targetPos: new THREE.Vector3(info.position.x, info.position.y, info.position.z),
           targetRotY: info.rotationY,
@@ -173,6 +178,7 @@ export class RemotePlayerManager {
       if (!serverIds.has(id)) {
         // サーバー側にいなくなったプレイヤーはシーンとGPUリソースの両方から取り除く。
         const p = this.players.get(id);
+        p.avatarAnimation?.dispose();
         this.scene.remove(p.group);
         cleanupPlayerResources(p.group);
         this.players.delete(id);
@@ -182,10 +188,13 @@ export class RemotePlayerManager {
 
   /**
    * Smoothly interpolates all remote player transforms toward their targets.
+   * @param {number} deltaSeconds Time since the last rendered frame.
    * @returns {void}
    */
-  updateAll() {
+  updateAll(deltaSeconds) {
     for (const [, p] of this.players) {
+      const isMoving = p.group.position.distanceToSquared(p.targetPos) > MOVING_DISTANCE_SQ;
+
       // ネットワーク更新間隔の粗さを補間で隠して、移動を滑らかに見せる。
       p.group.position.lerp(p.targetPos, LERP_FACTOR);
 
@@ -195,6 +204,8 @@ export class RemotePlayerManager {
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
       p.group.rotation.y += diff * LERP_FACTOR;
+      p.avatarAnimation?.setWalking(isMoving);
+      p.avatarAnimation?.update(deltaSeconds);
     }
   }
 }

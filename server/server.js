@@ -6,6 +6,7 @@ import {
   updatePlayer,
   updatePlayerAvatar,
   getPlayersData,
+  getAvatarUpdates,
   broadcastToAll,
 } from "./rooms.js";
 
@@ -13,9 +14,11 @@ const PORT = Number(process.env.PORT || 3001);
 const HOST = process.env.HOST || "0.0.0.0";
 const ROOM_ID = "main";
 const POSITION_LIMIT = 1e6;
-const MAX_AVATAR_PAYLOAD_BYTES = 8 * 1024 * 1024;
-const MAX_AVATAR_FILES = 32;
-const MAX_AVATAR_FILE_BYTES = 6 * 1024 * 1024;
+const MB = 1024 * 1024;
+const MAX_AVATAR_PAYLOAD_BYTES = Number(process.env.MAX_AVATAR_PAYLOAD_MB || 32) * MB;
+const MAX_AVATAR_FILES = Number(process.env.MAX_AVATAR_FILES || 32);
+const MAX_AVATAR_FILE_BYTES = Number(process.env.MAX_AVATAR_FILE_MB || 24) * MB;
+const WEBSOCKET_MAX_PAYLOAD_BYTES = Number(process.env.WEBSOCKET_MAX_PAYLOAD_MB || 33) * MB;
 
 /**
  * Validates and normalizes an incoming movement message.
@@ -115,7 +118,7 @@ function sanitizeAvatarMessage(msg) {
 const wss = new WebSocketServer({
   port: PORT,
   host: HOST,
-  maxPayload: MAX_AVATAR_PAYLOAD_BYTES + 1024 * 1024,
+  maxPayload: WEBSOCKET_MAX_PAYLOAD_BYTES,
 });
 
 console.log(`WebSocket server listening on ${HOST}:${PORT}`);
@@ -131,6 +134,13 @@ wss.on("connection", (ws) => {
     type: "players",
     data: getPlayersData(ROOM_ID),
   });
+
+  for (const update of getAvatarUpdates(ROOM_ID)) {
+    ws.send(JSON.stringify({
+      type: "avatar",
+      ...update,
+    }));
+  }
 
   ws.on("message", (raw) => {
     let msg;
@@ -170,6 +180,12 @@ wss.on("connection", (ws) => {
       broadcastToAll(ROOM_ID, {
         type: "players",
         data: getPlayersData(ROOM_ID),
+      });
+      broadcastToAll(ROOM_ID, {
+        type: "avatar",
+        userId,
+        avatar: sanitized.avatar,
+        avatarVersion: sanitized.avatarVersion,
       });
     }
   });

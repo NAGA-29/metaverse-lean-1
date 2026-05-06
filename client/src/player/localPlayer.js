@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { PointerLockControls } from "three/addons/controls/PointerLockControls.js";
 import { createDynamicCapsuleBody, rapier } from "../world/physics.js";
 import { createDefaultLocalAvatar } from "./defaultAvatar.js";
+import { AvatarAnimationController } from "./avatarAnimationController.js";
 import { disposeObject3D } from "./avatarResources.js";
 
 const MOVE_SPEED = 5;
@@ -39,6 +40,7 @@ export class LocalPlayer {
     this._touchEuler = new THREE.Euler(0, 0, 0, "YXZ");
     this._isTouching = false;
     this._avatarModel = null;
+    this._avatarAnimation = null;
     this._isCustomAvatar = false;
 
     this._buildMesh();
@@ -58,33 +60,37 @@ export class LocalPlayer {
    */
   _buildMesh() {
     this.avatarGroup = new THREE.Group();
-    this._replaceAvatarObject(createDefaultLocalAvatar(), false);
+    this._replaceAvatarObject(createDefaultLocalAvatar(), [], false);
     this.scene.add(this.avatarGroup);
   }
 
   /**
    * Replaces the current local avatar with a loaded model.
    * @param {THREE.Object3D} object Avatar object to display.
+   * @param {THREE.AnimationClip[]} [animations=[]] Animation clips bundled with the avatar.
    * @returns {void}
    */
-  setAvatarObject(object) {
-    this._replaceAvatarObject(object, true);
+  setAvatarObject(object, animations = []) {
+    this._replaceAvatarObject(object, animations, true);
   }
 
   /**
    * Swaps the current avatar object and disposes the previous one.
    * @param {THREE.Object3D} object Avatar object to attach.
+   * @param {THREE.AnimationClip[]} animations Animation clips bundled with the object.
    * @param {boolean} isCustomAvatar Whether the object came from user-uploaded data.
    * @returns {void}
    */
-  _replaceAvatarObject(object, isCustomAvatar) {
+  _replaceAvatarObject(object, animations, isCustomAvatar) {
     if (this._avatarModel) {
       // Three.jsのGPUリソースは参照を外すだけでは解放されないため明示的に破棄する。
+      this._avatarAnimation?.dispose();
       this.avatarGroup.remove(this._avatarModel);
       disposeObject3D(this._avatarModel);
     }
 
     this._avatarModel = object;
+    this._avatarAnimation = new AvatarAnimationController(object, animations);
     this._isCustomAvatar = isCustomAvatar;
     this.avatarGroup.add(object);
   }
@@ -241,9 +247,10 @@ export class LocalPlayer {
   /**
    * Applies movement input, syncs the avatar transform, and updates the camera.
    * @param {{forward: number, strafe: number}} input Movement input from keyboard or joystick.
+   * @param {number} deltaSeconds Time since the last rendered frame.
    * @returns {void}
    */
-  update(input) {
+  update(input, deltaSeconds) {
     const { forward, strafe } = input;
 
     // 入力方向はカメラの向きを基準にする。上下成分は移動に使わない。
@@ -258,6 +265,7 @@ export class LocalPlayer {
     const move = new THREE.Vector3();
     move.addScaledVector(dir, forward * MOVE_SPEED);
     move.addScaledVector(right, strafe * MOVE_SPEED);
+    const isMoving = move.lengthSq() > 0.0001;
 
     const currentVel = this.rigidBody.linvel();
     this.rigidBody.setLinvel(
@@ -269,6 +277,8 @@ export class LocalPlayer {
     const avatarY = this._isCustomAvatar ? pos.y : pos.y - BODY_HEIGHT;
     this.avatarGroup.position.set(pos.x, avatarY, pos.z);
     this.avatarGroup.rotation.y = this.getRotationY();
+    this._avatarAnimation?.setWalking(isMoving);
+    this._avatarAnimation?.update(deltaSeconds);
 
     this._updateCameraPosition(pos);
   }

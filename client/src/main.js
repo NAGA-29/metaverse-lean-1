@@ -48,7 +48,7 @@ async function start() {
         // 先にローカル表示用モデルを作り、同じファイル群を同期用payloadに変換する。
         const avatar = await loadAvatarModelFromFiles(files);
         avatarPayload = await createAvatarPayloadFromFiles(files);
-        localPlayer.setAvatarObject(avatar.object);
+        localPlayer.setAvatarObject(avatar.object, avatar.animations);
         sendAvatar(avatarPayload);
       },
     });
@@ -107,9 +107,9 @@ function animate(now = performance.now()) {
 
   const input = isMobile ? getJoystickInput() : localPlayer.getKeyboardInput();
 
-  localPlayer.update(input);
+  localPlayer.update(input, frameDelta);
 
-  remotePlayerManager.updateAll();
+  remotePlayerManager.updateAll(frameDelta);
 
   renderer.render(scene, camera);
 }

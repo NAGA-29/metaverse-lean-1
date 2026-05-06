@@ -121,11 +121,32 @@ export function getPlayersData(roomId) {
       position: player.position,
       rotationY: player.rotationY,
       timestamp: player.timestamp,
-      avatar: player.avatar,
       avatarVersion: player.avatarVersion,
     };
   }
   return data;
+}
+
+/**
+ * Returns stored avatar payloads for players that have selected custom avatars.
+ * @param {string} roomId Room id.
+ * @returns {Array<{userId: string, avatar: object, avatarVersion: number}>} Avatar updates.
+ */
+export function getAvatarUpdates(roomId) {
+  const room = getRoom(roomId);
+  const updates = [];
+
+  for (const [id, player] of room.entries()) {
+    if (player.avatar && player.avatarVersion != null) {
+      updates.push({
+        userId: id,
+        avatar: player.avatar,
+        avatarVersion: player.avatarVersion,
+      });
+    }
+  }
+
+  return updates;
 }
 
 /**
