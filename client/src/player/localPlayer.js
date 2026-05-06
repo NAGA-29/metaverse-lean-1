@@ -40,8 +40,10 @@ export class LocalPlayer {
     this._touchEuler = new THREE.Euler(0, 0, 0, "YXZ");
     this._isTouching = false;
     this._avatarModel = null;
+    this._avatarFacingGroup = null;
     this._avatarAnimation = null;
     this._isCustomAvatar = false;
+    this._isAvatarForwardFlipped = false;
 
     this._buildMesh();
     this._buildPhysics();
@@ -70,8 +72,19 @@ export class LocalPlayer {
    * @param {THREE.AnimationClip[]} [animations=[]] Animation clips bundled with the avatar.
    * @returns {void}
    */
-  setAvatarObject(object, animations = []) {
+  setAvatarObject(object, animations = [], options = {}) {
+    this._isAvatarForwardFlipped = Boolean(options.flipForward);
     this._replaceAvatarObject(object, animations, true);
+  }
+
+  /**
+   * Flips the custom avatar front/back without changing player movement.
+   * @param {boolean} isFlipped Whether the model should face the opposite direction.
+   * @returns {void}
+   */
+  setAvatarForwardFlipped(isFlipped) {
+    this._isAvatarForwardFlipped = Boolean(isFlipped);
+    this._applyAvatarFacing();
   }
 
   /**
@@ -82,17 +95,31 @@ export class LocalPlayer {
    * @returns {void}
    */
   _replaceAvatarObject(object, animations, isCustomAvatar) {
-    if (this._avatarModel) {
+    if (this._avatarFacingGroup) {
       // Three.jsのGPUリソースは参照を外すだけでは解放されないため明示的に破棄する。
       this._avatarAnimation?.dispose();
-      this.avatarGroup.remove(this._avatarModel);
-      disposeObject3D(this._avatarModel);
+      this.avatarGroup.remove(this._avatarFacingGroup);
+      disposeObject3D(this._avatarFacingGroup);
     }
 
+    this._avatarFacingGroup = new THREE.Group();
     this._avatarModel = object;
     this._avatarAnimation = new AvatarAnimationController(object, animations);
     this._isCustomAvatar = isCustomAvatar;
-    this.avatarGroup.add(object);
+    this._avatarFacingGroup.add(object);
+    this._applyAvatarFacing();
+    this.avatarGroup.add(this._avatarFacingGroup);
+  }
+
+  /**
+   * Applies model-local front/back correction.
+   * @returns {void}
+   */
+  _applyAvatarFacing() {
+    if (!this._avatarFacingGroup) return;
+
+    const rotationY = this._isCustomAvatar && this._isAvatarForwardFlipped ? Math.PI : 0;
+    this._avatarFacingGroup.rotation.y = rotationY;
   }
 
   /**

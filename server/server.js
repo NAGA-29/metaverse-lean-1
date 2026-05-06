@@ -109,6 +109,9 @@ function sanitizeAvatarMessage(msg) {
       version: 1,
       // rootが欠けていても、最初のモデルファイルを起点として扱えるようにする。
       root: typeof avatar.root === "string" ? avatar.root.slice(0, 512) : files[0].relativePath,
+      settings: {
+        flipForward: Boolean(avatar.settings?.flipForward),
+      },
       files,
     },
     avatarVersion: Number.isFinite(msg.timestamp) ? msg.timestamp : Date.now(),
