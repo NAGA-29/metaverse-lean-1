@@ -60,9 +60,8 @@ export function initChat({ onSend: onSendCb, getLocalUserId: getLocalIdCb, isMob
     if (e.repeat) return;
     if (!isOverlayHidden()) return;
     if (e.key !== "Enter" && e.key !== "t" && e.key !== "T") return;
-    // 入力中のテキスト編集や他のフォーム操作を奪わない。
-    const tag = e.target?.tagName;
-    if (tag === "INPUT" || tag === "TEXTAREA") return;
+    const focused = e.target instanceof Element ? e.target : document.activeElement;
+    if (isInteractiveOrEditable(focused)) return;
     e.preventDefault();
     openInput();
   });
@@ -155,4 +154,12 @@ function submitInput() {
 function isOverlayHidden() {
   const overlay = document.getElementById("overlay");
   return !!overlay && overlay.style.display === "none";
+}
+
+function isInteractiveOrEditable(el) {
+  if (!(el instanceof Element)) return false;
+  if (el.matches("input, textarea, select, button")) return true;
+  if (el.isContentEditable) return true;
+  const role = el.getAttribute("role");
+  return /^(button|checkbox|combobox|listbox|menuitem|option|radio|searchbox|slider|spinbutton|switch|tab|textbox|treeitem)$/.test(role ?? "");
 }
