@@ -177,6 +177,101 @@
         font-size: 0.8rem;
         line-height: 1.4;
       }
+
+      #chat {
+        position: fixed;
+        bottom: 1rem;
+        left: 1rem;
+        width: min(360px, calc(100vw - 2rem));
+        display: flex;
+        flex-direction: column;
+        gap: 0.4rem;
+        z-index: 25;
+        pointer-events: none;
+      }
+
+      #chat-log {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        max-height: 40vh;
+        overflow: hidden;
+      }
+
+      .chat-message {
+        background: rgba(0, 0, 0, 0.55);
+        color: #fff;
+        padding: 6px 10px;
+        border-radius: 6px;
+        font-size: 0.85rem;
+        line-height: 1.4;
+        word-break: break-word;
+        max-width: 100%;
+        opacity: 1;
+        transform: translateY(0);
+        transition: opacity 0.6s ease-out, transform 0.6s ease-out;
+        pointer-events: none;
+      }
+
+      .chat-message.is-fading {
+        opacity: 0;
+        transform: translateY(-4px);
+      }
+
+      .chat-name {
+        color: #facc15;
+        font-weight: 700;
+        margin-right: 6px;
+      }
+
+      .chat-message.is-self .chat-name {
+        color: #60a5fa;
+      }
+
+      #chat-form {
+        display: none;
+        pointer-events: auto;
+      }
+
+      #chat-form.is-open {
+        display: block;
+      }
+
+      #chat-input {
+        width: 100%;
+        padding: 8px 10px;
+        background: rgba(10, 12, 24, 0.85);
+        border: 1px solid rgba(255, 255, 255, 0.3);
+        border-radius: 6px;
+        color: #fff;
+        font-size: 0.9rem;
+        outline: none;
+        font-family: inherit;
+      }
+
+      #chat-input:focus {
+        border-color: #4f46e5;
+      }
+
+      #chat-toggle {
+        display: none;
+        align-self: flex-start;
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        background: rgba(10, 12, 24, 0.85);
+        color: #fff;
+        font-size: 1.1rem;
+        border: 1px solid rgba(255, 255, 255, 0.3);
+        cursor: pointer;
+        pointer-events: auto;
+      }
+
+      #chat-toggle.is-visible {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
     </style>
   </head>
   <body>
@@ -209,6 +304,20 @@
     <div id="joystick-zone"></div>
     <button id="jump-btn">↑</button>
     <div id="camera-area"></div>
+
+    <div id="chat" data-ui-interactive>
+      <div id="chat-log" aria-live="polite"></div>
+      <form id="chat-form" autocomplete="off">
+        <input
+          id="chat-input"
+          type="text"
+          maxlength="200"
+          placeholder="メッセージを入力 (Enterで送信 / Escで閉じる)"
+          autocomplete="off"
+        />
+      </form>
+      <button id="chat-toggle" type="button" aria-label="チャットを開く">💬</button>
+    </div>
 
     <script type="module" src="/src/main.js"></script>
   </body>

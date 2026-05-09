@@ -3,9 +3,10 @@ import { initPhysics } from "./world/physics.js";
 import { createFloor } from "./world/floor.js";
 import { LocalPlayer } from "./player/localPlayer.js";
 import { RemotePlayerManager } from "./player/remotePlayer.js";
-import { initSocket, sendAvatar } from "./network/socket.js";
+import { initSocket, sendAvatar, sendChat } from "./network/socket.js";
 import { initJoystick, getJoystickInput } from "./ui/joystick.js";
 import { initAvatarUploadPanel } from "./ui/avatarUploadPanel.js";
+import { initChat, appendChatMessage } from "./ui/chat.js";
 import {
   createAvatarPayloadFromFiles,
   loadAvatarModelFromFiles,
@@ -53,12 +54,19 @@ async function start() {
       },
     });
 
+    initChat({
+      onSend: (text) => sendChat(text),
+      getLocalUserId: () => localPlayer.userId,
+      isMobile,
+    });
+
     initSocket({
       onPlayers: (data) => remotePlayerManager.update(data, localPlayer.userId),
       onInit: (userId) => { localPlayer.userId = userId; },
       getPosition: () => localPlayer.getPosition(),
       getRotationY: () => localPlayer.getRotationY(),
       getAvatarPayload: () => avatarPayload,
+      onChat: (msg) => appendChatMessage(msg),
     });
 
     if (isMobile) {

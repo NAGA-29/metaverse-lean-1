@@ -15,7 +15,13 @@ const THIRD_PERSON_CAMERA_DISTANCE = 3.2;
 
 const keys = {};
 
-window.addEventListener("keydown", (e) => { keys[e.code] = true; });
+window.addEventListener("keydown", (e) => {
+  // チャット入力など、フォーム要素にフォーカスがあるときは移動キーを拾わない。
+  const tag = e.target?.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA") return;
+  keys[e.code] = true;
+});
+// keyupは常にクリアして、入力欄を開いた瞬間に移動キーが押しっぱなしにならないようにする。
 window.addEventListener("keyup", (e) => { keys[e.code] = false; });
 
 /**
