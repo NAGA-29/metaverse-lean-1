@@ -19,6 +19,7 @@ const MAX_AVATAR_PAYLOAD_BYTES = Number(process.env.MAX_AVATAR_PAYLOAD_MB || 32)
 const MAX_AVATAR_FILES = Number(process.env.MAX_AVATAR_FILES || 32);
 const MAX_AVATAR_FILE_BYTES = Number(process.env.MAX_AVATAR_FILE_MB || 24) * MB;
 const WEBSOCKET_MAX_PAYLOAD_BYTES = Number(process.env.WEBSOCKET_MAX_PAYLOAD_MB || 33) * MB;
+const MAX_CHAT_TEXT_LENGTH = Number(process.env.MAX_CHAT_TEXT_LENGTH || 200);
 
 /**
  * Validates and normalizes an incoming movement message.
@@ -115,6 +116,20 @@ function sanitizeAvatarMessage(msg) {
   };
 }
 
+/**
+ * Validates and normalizes an incoming chat message.
+ * @param {unknown} msg Parsed WebSocket message.
+ * @returns {{text: string} | null} Sanitized chat text or null when rejected.
+ */
+function sanitizeChatMessage(msg) {
+  // 制御文字や長すぎるテキスト、空白だけのメッセージは弾く。
+  if (typeof msg?.text !== "string") return null;
+  const stripped = msg.text.replace(/[\u0000-\u001F\u007F]/g, "");
+  const trimmed = stripped.trim();
+  if (!trimmed) return null;
+  return { text: trimmed.slice(0, MAX_CHAT_TEXT_LENGTH) };
+}
+
 const wss = new WebSocketServer({
   port: PORT,
   host: HOST,
@@ -186,6 +201,20 @@ wss.on("connection", (ws) => {
         userId,
         avatar: sanitized.avatar,
         avatarVersion: sanitized.avatarVersion,
+      });
+    } else if (msg.type === "chat") {
+      const sanitized = sanitizeChatMessage(msg);
+      if (!sanitized) {
+        console.warn(`Invalid chat payload from ${userId}`);
+        return;
+      }
+
+      // 送信者にもエコーして、ゲーム内チャットと同じ「自分の発言が見える」UXにする。
+      broadcastToAll(ROOM_ID, {
+        type: "chat",
+        userId,
+        text: sanitized.text,
+        timestamp: Date.now(),
       });
     }
   });

@@ -1,6 +1,7 @@
 const DEFAULT_WS_PORT = "3001";
 const SEND_INTERVAL_MS = 50;
 const RECONNECT_DELAY_MS = 3000;
+const MAX_CHAT_LENGTH = 200;
 
 let ws = null;
 let callbacks = null;
@@ -19,11 +20,30 @@ const remoteAvatars = new Map();
  * @param {() => {x: number, y: number, z: number}} options.getPosition Gets the current local position.
  * @param {() => number} options.getRotationY Gets the current local yaw.
  * @param {() => object | null} [options.getAvatarPayload] Gets the latest avatar payload.
+ * @param {(msg: {userId: string, text: string, timestamp: number}) => void} [options.onChat] Called when a chat message arrives.
  * @returns {void}
  */
-export function initSocket({ onPlayers, onInit, getPosition, getRotationY, getAvatarPayload }) {
-  callbacks = { onPlayers, onInit, getPosition, getRotationY, getAvatarPayload };
+export function initSocket({ onPlayers, onInit, getPosition, getRotationY, getAvatarPayload, onChat }) {
+  callbacks = { onPlayers, onInit, getPosition, getRotationY, getAvatarPayload, onChat };
   connect();
+}
+
+/**
+ * Sends a chat message to the server when the connection is open.
+ * @param {string} text Message text typed by the local player.
+ * @returns {void}
+ */
+export function sendChat(text) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  if (typeof text !== "string") return;
+  const trimmed = text.trim().slice(0, MAX_CHAT_LENGTH);
+  if (!trimmed) return;
+
+  ws.send(JSON.stringify({
+    type: "chat",
+    text: trimmed,
+    timestamp: Date.now(),
+  }));
 }
 
 /**
@@ -104,6 +124,14 @@ function connect() {
         if (latestPlayers) {
           callbacks.onPlayers(mergeKnownAvatars(latestPlayers));
         }
+      }
+    } else if (msg.type === "chat") {
+      if (typeof msg.userId === "string" && typeof msg.text === "string") {
+        callbacks.onChat?.({
+          userId: msg.userId,
+          text: msg.text,
+          timestamp: Number.isFinite(msg.timestamp) ? msg.timestamp : Date.now(),
+        });
       }
     }
   });
