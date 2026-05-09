@@ -1,6 +1,7 @@
 const DEFAULT_WS_PORT = "3001";
 const SEND_INTERVAL_MS = 50;
 const RECONNECT_DELAY_MS = 3000;
+const MAX_CHAT_LENGTH = 200;
 
 let ws = null;
 let callbacks = null;
@@ -35,7 +36,7 @@ export function initSocket({ onPlayers, onInit, getPosition, getRotationY, getAv
 export function sendChat(text) {
   if (!ws || ws.readyState !== WebSocket.OPEN) return;
   if (typeof text !== "string") return;
-  const trimmed = text.trim();
+  const trimmed = text.trim().slice(0, MAX_CHAT_LENGTH);
   if (!trimmed) return;
 
   ws.send(JSON.stringify({
